@@ -4,7 +4,8 @@ Code for *Stress-Testing Vision–Language Pathology Foundation Models for WSI�
 Retrieval with Reciprocal Prototype-Guided Re-ranking*.
 
 RPGR re-ranks whole-slide images and pathology reports on top of any frozen vision–language
-pathology model. It needs no training, no labels and no tuning, and runs on CPU.
+pathology model. It needs no training and no labels, uses a single configuration for every model
+and cohort, and runs on CPU.
 
 ![Overview of RPGR](assets/method_overview.png)
 

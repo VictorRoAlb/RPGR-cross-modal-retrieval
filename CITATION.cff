@@ -5,19 +5,21 @@ type: software
 authors:
   - family-names: "Rodríguez-Albendea"
     given-names: "Víctor"
-    affiliation: "CVBLab, HumanTech, Universitat Politècnica de València (UPV), Valencia, Spain"
+    affiliation: "Instituto Universitario HUMAN-tech, Universitat Politècnica de València, Valencia, Spain"
   - family-names: "Giménez-Devís"
     given-names: "Cristóbal"
-    affiliation: "CVBLab, HumanTech, Universitat Politècnica de València (UPV), Valencia, Spain"
+    affiliation: "Instituto Universitario HUMAN-tech, Universitat Politècnica de València, Valencia, Spain"
   - family-names: "Meseguer"
     given-names: "Pablo"
-    affiliation: "CVBLab, HumanTech, Universitat Politècnica de València (UPV), Valencia, Spain"
+    affiliation: "Instituto Universitario HUMAN-tech, Universitat Politècnica de València, Valencia, Spain"
   - family-names: "Terradez"
     given-names: "Liria"
-    affiliation: "Department of Pathology, Hospital Clínico Universitario de Valencia, Universitat de València (UV), Valencia, Spain"
+    affiliation: "Department of Pathology, Hospital Clínico Universitario de Valencia, Universitat de València, Valencia, Spain"
   - family-names: "Colomer"
     given-names: "Adrián"
-    affiliation: "CVBLab, HumanTech, Universitat Politècnica de València (UPV), Valencia, Spain; Artikode Intelligence S.L., Valencia, Spain"
+    affiliation: "Instituto Universitario HUMAN-tech, Universitat Politècnica de València, Valencia, Spain; Artikode Intelligence S.L., Valencia, Spain"
+version: "1.0"
+date-released: 2026-12-02
 license: MIT
 repository-code: "https://github.com/VictorRoAlb/RPGR-cross-modal-retrieval"
 preferred-citation:

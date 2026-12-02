@@ -9,13 +9,14 @@ Each report is used under three conditions (Section 4.2 and Appendix B of the pa
   generated with GPT-4.1 and the same prompt for both cohorts (`prompts/`; OpenAI Responses API,
   temperature 0, JSON-schema structured output). The AI4SKIN reports were translated into
   English before rewriting.
-  For TCGA, `generate_morphology_only.py` additionally checks each output against a pan-cancer
-  list of forbidden diagnostic terms and against case-specific terms from the metadata, and
-  regenerates it with a stricter instruction when the check fails (up to three attempts in
-  total). Reports without enough morphological description are left empty and excluded
-  (1434 TCGA WSIs). This filter was applied to TCGA only.
-  For AI4SKIN, the English translation and the Morphology-only text are read from the dataset
-  export (fields `summary_en` and `summary_no_diagnosis_strict_en`).
+  Each output is checked automatically for remaining diagnostic terms and regenerated with a
+  stricter instruction when the check fails (up to three attempts in total), in both cohorts.
+  For TCGA, `generate_morphology_only.py` checks each output against a pan-cancer list of
+  forbidden diagnostic terms and against case-specific terms from the metadata; reports without
+  enough morphological description are left empty and excluded (1434 TCGA WSIs).
+  For AI4SKIN, the outputs were checked in the same way with the diagnostic terms of that cohort,
+  and the English translation and the Morphology-only text are read from the dataset export
+  (fields `summary_en` and `summary_no_diagnosis_strict_en`).
 * **Diagnosis-only** — the full subtype name of the case: for TCGA, `cancer_type_detailed`
   (extracted by `extract_diagnosis_only.py`); for AI4SKIN, the English name of the class:
   *Dermatofibroma*, *Melanoma*, *Atypical fibroxanthoma / pleomorphic dermal sarcoma*,
@@ -28,7 +29,7 @@ Each report is used under three conditions (Section 4.2 and Appendix B of the pa
 |---|---|
 | `morphology_only_system.txt` | system prompt for the Morphology-only rewriting (both cohorts) |
 | `morphology_only_user.txt` | user message; `{source_excerpt}` is the original report (one paragraph) |
-| `morphology_only_retry_suffix.txt` | TCGA filter: appended to the system prompt after a failed check; `{forbidden_terms}` lists the matched terms |
+| `morphology_only_retry_suffix.txt` | appended to the system prompt after a failed check (both cohorts); `{forbidden_terms}` lists the matched terms |
 | `morphology_only_output_schema.json` | structured-output schema (`has_sufficient_morphology`, `slide_reports_no_diagnosis_strict`) |
 
 `generate_morphology_only.py` reads these files; they are the exact texts sent to the model.
