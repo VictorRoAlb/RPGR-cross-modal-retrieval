@@ -39,7 +39,7 @@ Typical usage:
   # 1) small pilot, stratified by cancer type, to review quality before the
   #    full batch (never touches the master CSV; writes to a separate
   #    review CSV + JSON instead)
-  python -m text_conditions.generate_morphology_only --pilot 40
+  python -m text_conditions.generate_morphology_only --csv reports.csv --pilot 40
 
   #    -> review the review CSV/JSON (what was removed per row, and
   #       whether leakage remains after retries) before continuing
@@ -425,7 +425,9 @@ def stratified_pilot(df: pd.DataFrame, n: int, seed: int = 0) -> pd.DataFrame:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--csv", type=Path, default=DEFAULT_CSV, required=DEFAULT_CSV is None,
-                   help="Master CSV (';'-separated), see docs/DATA_FORMAT.md.")
+                   help="Master CSV (';'-separated) with the TITAN slide reports: slide_id, "
+                        "project_id, slide_reports and the metadata columns cancer_type_detailed "
+                        "and site_of_resection_or_biopsy (see the README, \"Data\").")
     p.add_argument("--strict-common-ids", type=Path, default=DEFAULT_STRICT_COMMON_IDS,
                    help="Optional universe: slide_id of the cohort to process (omit = --all).")
     p.add_argument("--all", action="store_true",
