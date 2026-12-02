@@ -46,7 +46,7 @@ paths; file formats are described in `data/loaders.py`.
 | TCGA | [GDC portal](https://portal.gdc.cancer.gov/) | `TCGA-Slide-Reports.csv.gz` from [TITAN](https://github.com/mahmoodlab/TITAN) |
 | AI4SKIN | [figshare](https://doi.org/10.6084/m9.figshare.27118035) | on request, subject to institutional approval |
 
-Patches of 512 × 512 pixels were extracted with
+Patches of 512 × 512 pixels (20× magnification for TCGA, 10× for AI4SKIN) were extracted with
 [CLAM](https://github.com/mahmoodlab/CLAM) and encoded with KEEP, CONCH, MUSK and PATHO-CLIP.
 Report conditions, prompts and text encoders: [`text_conditions/`](text_conditions/README.md).
 
