@@ -1,59 +1,28 @@
 #!/usr/bin/env python3
 """
-Morphology-only text condition for TCGA (Appendix B).
+Morphology-only text condition for TCGA (Section 4.2 and Appendix B).
 
-Adds a new column, slide_reports_no_diagnosis_strict, to the master reports
-CSV: a rewrite of slide_reports (the field used as the text-encoder input
-for I2T/T2I retrieval) that describes ONLY histological morphology -- no
-diagnosis, no grade/stage, no immunohistochemistry/biomarkers, no organ
-used as an introductory frame ("The slide from the X shows..."), and no
-other keyword that reveals the class. Uses GPT-4.1 with Structured Outputs
-(strict JSON schema) so the model cannot deviate from the expected format,
-plus an automatic regex check against label leakage with a stricter retry
-prompt when leakage is detected.
+Adds the column slide_reports_no_diagnosis_strict to the reports CSV: a rewrite of
+slide_reports with GPT-4.1 (structured output, temperature 0) that keeps the histological
+description and removes the diagnosis, grade, stage, immunohistochemistry, margins, gross
+findings and any other information not observable in the slide. The prompts are in prompts/.
 
-Why this is needed: slide_reports gives away the literal diagnosis and
-organ, which are the same labels used for classification (OncotreeCode /
-cancer_type_detailed). Left in, they inflate I2T/T2I retrieval metrics
-through keyword leakage rather than genuine image-text alignment.
+Each output is checked against a pan-cancer list of forbidden patterns and against terms taken
+from the metadata of the same row (cancer_type_detailed, site_of_resection_or_biopsy). If a term
+remains, the call is repeated with a stricter instruction (at most three attempts). Reports
+without enough morphological description are left empty and excluded.
 
-Source note: this uses slide_reports only, not case_reports. slide_reports
-is short (at most ~700 characters) and often mostly diagnosis -- for those
-rows the result will legitimately be short once the diagnosis is removed.
-That is a real property of the source data, not a script bug: morphology
-that is not present in the original text must never be invented.
+Rows that already have text are skipped, so an interrupted run can be resumed (--overwrite
+regenerates them). An audit JSON stores, for each row, the removed terms, the number of
+attempts and any term left after the last attempt.
 
-Anti-leakage check: beyond a list of universal forbidden patterns (grade/
-stage, immunohistochemistry, interpretive phrasing, specimen margins/
-extent -- valid for any cancer type), per-row dynamic terms are derived
-from that row's own metadata columns (cancer_type_detailed,
-site_of_resection_or_biopsy, OncotreeCode) -- necessary because TCGA is
-pan-cancer (32 project types) and the organ/entity vocabulary cannot be
-enumerated by hand.
-
-This is a synchronous, row-by-row loop (no Batch API), with periodic
-checkpointing to disk and resumability: re-running the script skips rows
-that already have text in the new column, unless --overwrite is given.
-
-Typical usage:
-  # 1) small pilot, stratified by cancer type, to review quality before the
-  #    full batch (never touches the master CSV; writes to a separate
-  #    review CSV + JSON instead)
+Usage:
+  # pilot on 40 rows stratified by project, written to a separate review CSV
   python -m text_conditions.generate_morphology_only --csv reports.csv --pilot 40
-
-  #    -> review the review CSV/JSON (what was removed per row, and
-  #       whether leakage remains after retries) before continuing
-
-  # 2) full batch over the target cohort: updates the master CSV (new
-  #    column, atomic write) and writes an audit JSON alongside it with
-  #    what was removed/changed per row
+  # full run (updates the CSV in place with an atomic write)
   python -m text_conditions.generate_morphology_only --csv reports.csv
 
-  # if interrupted partway, re-running the same command resumes where it
-  # left off
-
-Requires: pip install openai pandas tqdm
-Auth: OPENAI_API_KEY environment variable.
+Requires requirements/text_conditions.txt and the OPENAI_API_KEY environment variable.
 """
 from __future__ import annotations
 
@@ -74,25 +43,17 @@ except ImportError:
     sys.exit("Missing OpenAI SDK. Install with: pip install openai")
 
 
-# No default paths shipped with this release -- point --csv and
-# --strict-common-ids at your own master reports CSV and cohort id list
-# (formats in data/loaders.py).
+# Paths are given on the command line (formats in data/loaders.py).
 DEFAULT_CSV = None
 DEFAULT_STRICT_COMMON_IDS = None
 SOURCE_COLUMN = "slide_reports"
 NEW_COLUMN = "slide_reports_no_diagnosis_strict"
 CSV_SEP = ";"
-# OncotreeCode is deliberately not included here: it is a short code (e.g.
-# "ASTR" for Astrocytoma) that adds no coverage beyond cancer_type_detailed
-# (which carries the same information in full words), while its shortness
-# made the dynamic term matcher treat it as a prefix that blocked legitimate
-# words (e.g. "ASTR" blocking "astrocytic features", a real cell-lineage
-# descriptor, in LGG rows). cancer_type_detailed alone, matched on whole
-# words, does not have this problem.
+# OncotreeCode is not used: short codes such as "ASTR" matched ordinary words ("astrocytic").
 METADATA_COLUMNS_FOR_DYNAMIC_TERMS = ["cancer_type_detailed", "site_of_resection_or_biopsy"]
 
 
-# ---------------- TEXT UTILS ----------------
+# ---------------- text utilities ----------------
 
 def one_paragraph(s) -> str:
     s = str(s or "").replace("\r", "\n")
@@ -134,11 +95,10 @@ def safe_write_json(data, path: Path) -> None:
     tmp.replace(path)
 
 
-# ---------------- ANTI-LEAKAGE: pan-cancer universal patterns ----------------
+# ---------------- forbidden terms (all projects) ----------------
 
 STATIC_FORBIDDEN_PATTERNS = [
-    # diagnostic entity names (generic roots, covering most of the 32
-    # project types without enumerating every combination)
+    # entity names
     r"\bcarcinoma\b", r"\badenocarcinoma\b", r"\bsarcoma\b", r"\blymphoma\b",
     r"\bmelanoma\b", r"\bglioma\b", r"\bglioblastoma\b", r"\bastrocytoma\b",
     r"\boligodendroglioma\b", r"\bependymoma\b", r"\bmedulloblastoma\b",
@@ -146,44 +106,23 @@ STATIC_FORBIDDEN_PATTERNS = [
     r"\bmeningioma\b", r"\bschwannoma\b", r"\bneurofibroma\b",
     r"\bpheochromocytoma\b", r"\bparaganglioma\b", r"\bteratoma\b",
     r"\bgerm cell (tumor|neoplasia)\b",
-    # "ductal"/"lobular" are deliberately absent from this static list: they
-    # name a diagnostic subtype only in breast cancer ("invasive ductal/
-    # lobular carcinoma"), but elsewhere (and even within breast cancer)
-    # they are legitimate architecture vocabulary ("tubulo-lobular
-    # features", "ductal-pattern growth" -- the prompt itself encourages
-    # the latter). Blocking them universally would fail correct cases: a
-    # ductal tumor described with a "tubulo-lobular" pattern is a genuine
-    # observation, not lobular-subtype leakage. They are instead handled
-    # per row in dynamic_forbidden_terms(): if a row's own
-    # cancer_type_detailed is "Breast Invasive Ductal Carcinoma", "ductal"
-    # is forbidden only for that row; otherwise the word stays free to use
-    # as architecture vocabulary.
-    # "neuroendocrine", "melanocytic", "anaplastic" and similar terms are
-    # also deliberately absent: they describe a visible cell type/lineage,
-    # not the final entity label, and are kept even when they hint at the
-    # diagnosis, as long as they describe what is actually observed (see
-    # the prompt's label-vs-description distinction).
+    # "ductal" and "lobular" are also architectural terms; they are forbidden only in the
+    # rows whose subtype contains them (dynamic_forbidden_terms). Descriptors of the visible
+    # lineage ("neuroendocrine", "melanocytic", "anaplastic") are kept.
 
     # metastasis / origin
     r"\bmetastasis\b", r"\bmetastatic\b", r"\bsecondary\b",
     r"\bprimary tumor\b", r"\bsite of origin\b",
 
-    # interpretive/conclusory language
+    # interpretive phrasing
     r"\bcompatible with\b", r"\bconsistent with\b", r"\bsuggestive of\b",
     r"\bin keeping with\b", r"\bfavor(s|ing)?\b", r"\bdiagnostic of\b",
 
-    # meta-commentary about the rewriting/filtering process itself (the
-    # model describing its own instructions instead of the tissue)
+    # comments of the model about its own instructions
     r"\bdiagnostic leakage\b", r"\bmust be omitted\b", r"\bhas been (removed|omitted)\b",
     r"\bthese instructions\b", r"\bto (avoid|prevent) (revealing|disclosing|leaking)\b",
 
-    # grade/stage as a FORMAL classification label (a number, a named
-    # system, or "high/low-grade" used as a class) -- "well/moderately/
-    # poorly differentiated" and "undifferentiated" are deliberately not
-    # included here: differentiation is a real, observable morphological
-    # property (cellular organization and maturity), distinct from a
-    # formal grade number, and is kept, rephrased as an observation (see
-    # the prompt), rather than blocked outright.
+    # formal grade; the degree of differentiation is observable and is kept
     r"\bwho grade\b", r"\bgleason\b", r"\bgrade\s*[ivx1-4]+\b",
     r"\bhigh[\s-]grade\b", r"\blow[\s-]grade\b",
 
@@ -204,56 +143,29 @@ STATIC_FORBIDDEN_PATTERNS = [
     r"\bsynaptophysin\b", r"\bchromogranin\b", r"\bdesmin\b", r"\bcalretinin\b",
     r"\bhbme1?\b",
 
-    # gross/macroscopic specimen description -- these reports accompany a
-    # microscopic WSI (a thin stained section), not a photograph of the
-    # whole excised specimen. Any size/consistency/appearance of the
-    # specimen to the naked eye or hand cannot be observed in a
-    # microscopic image, so it is removed even when it is not diagnostic
-    # by itself -- it is simply the wrong kind of information for this
-    # image type.
+    # gross findings (size, consistency), not observable in a histological section
     r"\b\d+(\.\d+)?\s*(cm|mm)\b",
     r"\bfleshy\b", r"\brubbery\b", r"\bfriable\b", r"\bspongy\b", r"\bgritty\b",
     r"\bfirm\b", r"\bcut surface(s)?\b", r"\bgross\b",
 ]
 
-# Generic metadata words that are legitimate morphological vocabulary (they
-# reveal nothing) and are therefore excluded from the per-row dynamic term
-# list. Includes cytology/architecture adjectives that sometimes form part
-# of an entity's formal name (e.g. "High-Grade Spindle Cell Sarcoma" in
-# cancer_type_detailed) but are also legitimate morphology vocabulary
-# outside that name (e.g. "highly infiltrative growth", "pleomorphic
-# nuclei").
+# Metadata words that are also ordinary morphological vocabulary (e.g. "spindle" in
+# "High-Grade Spindle Cell Sarcoma"); they are not used as per-row terms.
 DYNAMIC_TERM_STOPWORDS = {
     "gland", "glands", "tissue", "site", "type", "cell", "cells", "duct",
     "ducts", "nos", "other", "unclassified", "specified", "otherwise", "not",
     "and", "with", "invasive",
     "high", "low", "grade", "spindle", "pleomorphic", "pleomorphism",
     "clear", "giant", "small", "large",
-    # Same reasoning as "ductal"/"lobular" above: legitimate, universal
-    # architecture/pattern vocabulary that can also appear inside a
-    # subtype's formal name (e.g. "Papillary Serous Carcinoma" in UCEC).
-    # Blocking them outright prevented describing real papillary/serous/
-    # mucinous architecture that the prompt otherwise encourages keeping;
-    # "soft"/"subcutaneous" similarly blocked real invasion-depth findings
-    # in SARC ("invasion into deep soft tissue"), not just the organ of
-    # origin.
+    # architectural patterns and depth of invasion ("deep soft tissue")
     "papillary", "serous", "mucinous", "soft", "subcutaneous",
-    # "malignant" is already absent from STATIC_FORBIDDEN_PATTERNS (TCGA is
-    # 100% tumor, so it carries no discriminative information) but was
-    # still being caught dynamically whenever cancer_type_detailed
-    # contained it literally (e.g. "Malignant Peripheral Nerve Sheath
-    # Tumor"). "nerve" names a real anatomical structure a tumor can arise
-    # from or invade; describing it is a legitimate observation, not
-    # leakage, even though it also appears in this entity's name.
+    # "malignant" is uninformative in an all-tumour cohort; "nerve" can be invaded tissue
     "malignant", "nerve",
 }
 
 
 def dynamic_forbidden_terms(row: pd.Series) -> set[str]:
-    """Per-row forbidden terms derived from that row's own metadata
-    (organ, detailed cancer type, Oncotree code) -- needed because TCGA is
-    pan-cancer (32 types) and these terms vary by row, unlike a single-
-    domain dataset."""
+    """Forbidden terms of one row, from its subtype name and site of resection."""
     terms: set[str] = set()
     for col in METADATA_COLUMNS_FOR_DYNAMIC_TERMS:
         val = str(row.get(col, "") or "")
@@ -265,9 +177,7 @@ def dynamic_forbidden_terms(row: pd.Series) -> set[str]:
 
 
 def has_forbidden_leakage(text: str, dynamic_terms: set[str]) -> list[str]:
-    """Returns the list of patterns/terms that matched (empty if the text
-    is clean); used both to decide whether to retry and for the audit JSON
-    (what was removed / what still leaks)."""
+    """Patterns and terms found in the text (empty if none)."""
     text = text or ""
     matched = [p for p in STATIC_FORBIDDEN_PATTERNS if re.search(p, text, re.I)]
     for term in dynamic_terms:
@@ -276,7 +186,7 @@ def has_forbidden_leakage(text: str, dynamic_terms: set[str]) -> list[str]:
     return matched
 
 
-# ---------------- PROMPTS (text_conditions/prompts/) ----------------
+# ---------------- prompts (text_conditions/prompts/) ----------------
 PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 PROMPT_NO_DIAGNOSIS_STRICT = (PROMPT_DIR / "morphology_only_system.txt").read_text()
 RETRY_SUFFIX_TEMPLATE = (PROMPT_DIR / "morphology_only_retry_suffix.txt").read_text()
@@ -293,7 +203,7 @@ def build_payload(source_text: str) -> str:
     return USER_TEMPLATE.replace("{source_excerpt}", one_paragraph(source_text))
 
 
-# ---------------- LLM CALL ----------------
+# ---------------- language-model call ----------------
 
 def call_llm(client: OpenAI, model: str, system_prompt: str, payload: str) -> dict:
     r = client.responses.create(
@@ -328,9 +238,7 @@ def call_llm_with_backoff(client: OpenAI, model: str, system_prompt: str, payloa
             time.sleep(10)
 
 
-# Safety net: even if has_sufficient_morphology comes back true, output
-# shorter than this is still treated as insufficient, in case the model
-# flags true but writes nothing usable in practice.
+# Shorter outputs are treated as insufficient even if the model reports enough morphology.
 MIN_USEFUL_OUTPUT_CHARS = 20
 
 
@@ -387,7 +295,7 @@ def generate_validated_summary(
     }
 
 
-# ---------------- CSV PLUMBING ----------------
+# ---------------- CSV input and output ----------------
 
 def load_master(csv_path: Path) -> pd.DataFrame:
     df = pd.read_csv(csv_path, sep=CSV_SEP, low_memory=False)
@@ -420,7 +328,7 @@ def stratified_pilot(df: pd.DataFrame, n: int, seed: int = 0) -> pd.DataFrame:
     return sample.reset_index(drop=True)
 
 
-# ---------------- MAIN ----------------
+# ---------------- main ----------------
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -475,19 +383,14 @@ def main() -> None:
     audit_path = args.audit_json or out_path.with_name(out_path.stem + "_audit.json")
     review_csv_path = args.pilot_review_out or Path("/tmp/tcga_no_diagnosis_pilot_review.csv")
 
-    # Load any previous audit so resume logic also knows which rows were
-    # already marked "insufficient morphology" -- those rows leave no text
-    # in the CSV column, so without this they would be reprocessed on
-    # every re-run.
+    # The audit of previous runs also lists the rows excluded as insufficient, which leave
+    # no text in the CSV.
     audit_rows: list[dict] = json.loads(audit_path.read_text()) if audit_path.exists() else []
     already_audited_ids = {r["slide_id"] for r in audit_rows}
     audit_by_id = {r["slide_id"]: r for r in audit_rows}
 
     if not args.overwrite:
-        # Rows already audited in a previous run (e.g. a --pilot, which
-        # never writes to the master CSV) may already have generated text
-        # in the JSON but not yet in the CSV column -- backfill it here
-        # before skipping, instead of losing (or re-paying for) that work.
+        # Copy into the CSV the texts of previous runs that are only in the audit (e.g. a pilot).
         n_backfilled = 0
         for sid in already_audited_ids & set(universe["slide_id"]):
             r = audit_by_id[sid]

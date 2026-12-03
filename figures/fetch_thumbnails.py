@@ -19,9 +19,8 @@ import tifffile
 
 
 class HTTPRangeFile(io.RawIOBase):
-    """Read-only file-like object over a URL, using Range requests (stdlib
-    urllib only). tifffile only needs read()/seek()/tell() to parse a TIFF's
-    IFDs -- it never needs the whole file downloaded sequentially."""
+    """Read-only file-like object over a URL with HTTP Range requests; tifffile only needs
+    read(), seek() and tell() to read the thumbnail page."""
 
     def __init__(self, url: str):
         self.url = url
@@ -34,7 +33,7 @@ class HTTPRangeFile(io.RawIOBase):
                     content_range = resp.headers["Content-Range"]  # "bytes 0-0/TOTAL"
                     self.size = int(content_range.split("/")[-1])
                 return
-            except Exception as e:  # noqa: BLE001 -- deliberate retry on transient network errors
+            except Exception as e:  # noqa: BLE001 (retry on network errors)
                 last_err = e
                 time.sleep(1.5 * (attempt + 1))
         raise last_err
@@ -71,7 +70,7 @@ class HTTPRangeFile(io.RawIOBase):
                 b[: len(data)] = data
                 self.pos += len(data)
                 return len(data)
-            except Exception as e:  # noqa: BLE001 -- deliberate retry on transient network errors
+            except Exception as e:  # noqa: BLE001 (retry on network errors)
                 last_err = e
                 time.sleep(1.5 * (attempt + 1))
         raise last_err

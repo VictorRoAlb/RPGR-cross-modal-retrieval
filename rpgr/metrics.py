@@ -29,24 +29,15 @@ def hit_rate_at_k(rel: np.ndarray, k: int) -> float:
 
 
 def reciprocal_rank(rel: np.ndarray) -> float:
-    """1 / (rank of the first relevant item in `rel`), or 0.0 if none is
-    present (rel is truncated to the top K_MAX candidates, so this is
-    MRR@10, not an unbounded MRR)."""
+    """1 / rank of the first relevant item in the top K_MAX (MRR@10); 0 if there is none."""
     if not rel.any():
         return 0.0
     return float(1.0 / (int(np.argmax(rel)) + 1))
 
 
 def average_precision(rel: np.ndarray, total_relevant: int) -> float:
-    """Average Precision truncated to len(rel) (10 in this benchmark).
-
-    The denominator is min(total_relevant, len(rel)): the number of
-    relevant items that actually exist for this query, capped at the
-    truncation length -- not just the number found within the top-10. This
-    avoids a query with a single hit at rank 1 (but many more relevant
-    items further down that were never reached) scoring a misleading
-    perfect AP=1.0.
-    """
+    """AP@10 (Eq. 10). The denominator is min(total_relevant, len(rel)), i.e. the relevant
+    items of the query capped at 10, not only those found in the top 10."""
     denom = min(int(total_relevant), len(rel))
     if denom == 0 or not rel.any():
         return 0.0

@@ -8,6 +8,7 @@ Input: an in-memory (N_i, d) patch matrix. Output: the prototype bank, plus diag
 (H*, utility curve, q_proto). RPGR uses only the prototype bank, through
 max_h cos(prototype, report) (Eq. 6, see similarity.py).
 
+In the code, H is written K: the selected number of prototypes, K_star, is H* in the paper.
 Seeds: mini-batch k-means uses random_state=42 for every H.
 The banks depend on the scikit-learn version: 1.7.2 for TCGA, 1.9.0 for AI4SKIN (see README).
 """
@@ -117,7 +118,7 @@ def build_adaptive_prototypes_for_case(
 
     Returns
     -------
-    dict with keys: case_id, K_star, prototypes ((K_star, d) L2-normalized),
+    dict with keys: case_id, K_star (H* in the paper), prototypes ((K_star, d) L2-normalized),
     q_proto, n_patches, coverage, support, utility, selected_by, notes.
     """
     patch_matrix = np.asarray(patch_matrix, dtype=np.float32)

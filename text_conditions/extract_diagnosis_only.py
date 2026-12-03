@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 """
-Diagnosis-only text condition: builds a minimal slide_id -> text CSV holding only the tumour subtype name
-(the `cancer_type_detailed` column of the master reports CSV), unchanged --
-no API call, no rewriting. This is the opposite extreme from the Morphology-only
-condition: no morphology at all, only the diagnosis. The full subtype name
-is used rather than its short OncoTree code (e.g. "IDC") because the text
-encoders were trained on natural language, not acronyms.
+Diagnosis-only text condition for TCGA (Section 4.2): a slide_id -> text CSV with the full
+subtype name of each WSI (`cancer_type_detailed`, e.g. "Breast Invasive Ductal Carcinoma"
+rather than the OncoTree code "IDC"). No language model is involved.
 
-Output is meant to be fed straight into the same text-embedding generation
-script used for the other conditions (text_conditions/encode_reports.py, --text-field diagnosis_only_text).
+The output is encoded with text_conditions/encode_reports.py (--text-field diagnosis_only_text).
 
 Usage:
   python -m text_conditions.extract_diagnosis_only --csv reports.csv --ids cohort_ids.csv --out diagnosis_only.csv

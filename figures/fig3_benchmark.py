@@ -41,7 +41,7 @@ MC = {"Mean pooling": "#8f8d87", "Max pooling": "#c4c2bc", "CSLS": "#f6c3a8", "I
       "DTN": "#e9c25e", "FGCR": "#b8902a", "TITAN": "#e4a3c4", "PRISM": "#b9739a", "RPGR (ours)": BLUE}
 SET = [("TCGA", "I2T"), ("TCGA", "T2I"), ("AI4SKIN", "I2T"), ("AI4SKIN", "T2I")]
 
-def boot_macro(values, labels, units, B=2000, seed=42):  # same procedure as fig3_final_panel_a_bootstrap.py
+def boot_macro(values, labels, units, B=2000, seed=42):  # class-macro bootstrap by case (boxes of Fig. 3a)
     rng = np.random.default_rng(seed)
     df = pd.DataFrame({"v": values, "l": labels, "u": units})
     lab_units = {l: g.u.unique() for l, g in df.groupby("l")}

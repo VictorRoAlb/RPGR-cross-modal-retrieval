@@ -25,7 +25,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-experiments = ["joblib", "matplotlib", "tifffile", "imagecodecs", "pillow"]
+experiments = ["joblib", "matplotlib", "threadpoolctl", "tifffile", "imagecodecs", "pillow"]
 test = ["pytest>=8"]
 
 [tool.setuptools.packages.find]

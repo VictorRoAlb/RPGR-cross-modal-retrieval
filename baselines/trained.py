@@ -3,8 +3,8 @@ Evaluation of the trained comparators (TransMIL, SETMIL, DTN, FGCR) and of the s
 vision-language models (TITAN, PRISM) from their exported embeddings.
 
 The repository does not retrain these models: the score matrices are rebuilt from the
-WSI-level and report-level embeddings that each model produced on the test sets (see the
-README for the training configuration and the original implementations).
+WSI-level and report-level embeddings that each model produced on the test sets (training
+configuration in Appendix C of the paper).
 
 * TransMIL, SETMIL, FGCR, TITAN, PRISM: cosine similarity of the exported embeddings.
 * DTN: binary hash codes (sign of the continuous code, sgn(0) = -1); the cosine of +-1 codes
